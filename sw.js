@@ -1,5 +1,5 @@
 // Guarda o motor e as bibliotecas para funcionar offline depois do primeiro uso
-const CACHE = 'evx-engine-v2';
+const CACHE = 'evx-engine-v3';
 const CDN = 'https://cdn.jsdelivr.net/';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(
@@ -12,10 +12,17 @@ self.addEventListener('fetch', e => {
   const own = new URL(req.url).origin === location.origin;
   if (!own && !req.url.startsWith(CDN)) return;
   e.respondWith(caches.open(CACHE).then(async c => {
-    const hit = await c.match(req, { ignoreSearch: own });
-    if (hit && !own) return hit;                       // bibliotecas com versão fixa: cache direto
-    const net = fetch(req).then(r => { if (r.ok) c.put(req, r.clone()); return r; });
-    if (hit) { net.catch(() => {}); return hit; }      // arquivos do motor: cache + atualização em 2º plano
-    return net;
+    if (!own) {                                         // bibliotecas com versão fixa: cache primeiro
+      const hit = await c.match(req);
+      if (hit) return hit;
+      const r = await fetch(req); if (r.ok) c.put(req, r.clone()); return r;
+    }
+    try {                                               // arquivos do motor: rede primeiro, cache se offline
+      const r = await fetch(req); if (r.ok) c.put(req, r.clone()); return r;
+    } catch (err) {
+      const hit = await c.match(req, { ignoreSearch: true });
+      if (hit) return hit;
+      throw err;
+    }
   }));
 });
